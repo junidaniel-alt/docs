@@ -9,11 +9,13 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png" />
   <link rel="stylesheet" href="styles.css?v=89" />
   <!-- MSAL v3 (login Microsoft 365). jsDelivr com fallback para unpkg. -->
-  <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.30.0/lib/msal-browser.min.js"
-          onerror="this.onerror=null;var s=document.createElement('script');s.src='https://unpkg.com/@azure/msal-browser@3.30.0/lib/msal-browser.min.js';document.head.appendChild(s);"></script>
-  <!-- SheetJS: leitor de planilhas (.xlsx/.xlsb/.csv) da Base DAMHA -->
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"
-          onerror="this.onerror=null;var s=document.createElement('script');s.src='https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js';document.head.appendChild(s);"></script>
+  <!-- integrity: o navegador recusa a biblioteca se o arquivo da CDN for alterado -->
+  <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.30.0/lib/msal-browser.min.js" crossorigin="anonymous"
+          integrity="sha256-Jz1EazgYFOVjRCJnoHKQT7O3/QFk9KaI7egPDXRWWz4= sha256-c7y4IbRRG+dHHiKkj692pEJnYHJVCBr6jEG0nwR+l5s="
+          onerror="this.onerror=null;var s=document.createElement('script');s.crossOrigin='anonymous';s.integrity=this.integrity;s.src='https://unpkg.com/@azure/msal-browser@3.30.0/lib/msal-browser.min.js';document.head.appendChild(s);"></script>
+  <!-- SheetJS 0.20.3 (corrige as falhas publicadas da 0.18.5); so a CDN oficial publica esta versao -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" crossorigin="anonymous"
+          integrity="sha256-zAFRMKqFIefwiPiImOupSczcv7ON8L0Sm0S3Jzw6b0E="></script>
 </head>
 <body>
   <!-- ===== Pre-abertura de luxo (animada + som surreal) ===== -->
@@ -87,7 +89,7 @@
       <div class="chips" id="suggest"></div>
 
       <div class="composer">
-        <button id="micBtn" class="mic" title="Falar" aria-label="Falar">&#127908;</button>
+        <button id="micBtn" class="mic" title="Falar (o áudio passa pelo Google)" aria-label="Falar">&#127908;</button>
         <textarea id="input" rows="1" placeholder="Fale ou escreva..."></textarea>
         <button id="sendBtn" class="send" title="Enviar">Enviar</button>
       </div>
@@ -170,14 +172,14 @@
           <button id="projBack" class="chip">&#8249; Voltar aos projetos</button>
           <button id="projFull" class="chip">&#9974; Tela cheia</button>
         </div>
-        <iframe id="projFrame" class="projframe" title="Projeto"></iframe>
+        <iframe id="projFrame" class="projframe" title="Projeto" sandbox="allow-scripts"></iframe>
       </div>
     </section>
 
     <!-- ===== Configuracoes ===== -->
     <section id="config" class="view panel">
       <h2>Configuracoes</h2>
-      <p class="muted">Tudo fica salvo apenas neste aparelho (localStorage). Nada e enviado a servidores nossos.</p>
+      <p class="muted">As configurações ficam salvas neste aparelho. O que você pergunta vai para o provedor de IA escolhido: veja o aviso de privacidade no fim desta tela.</p>
 
       <div class="toggles" id="themeRow" style="margin-bottom:14px">
         <button type="button" class="tog" data-theme="dark">&#127769; Escuro</button>
@@ -196,10 +198,12 @@
 
       <label class="field">Provedor de IA
         <select id="provider">
-          <option value="gemini" selected>Gemini (Google) — plano gratis</option>
+          <option value="gemini" selected>Gemini (Google)</option>
           <option value="claude">Claude (Anthropic)</option>
           <option value="openai">OpenAI (ChatGPT)</option>
         </select>
+        <label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px"><input type="checkbox" id="geminiPago" style="width:auto;margin-top:3px" /> <span>Minha chave do Gemini é do plano <b>pago</b> (faturamento ativo no Google)</span></label>
+        <small class="hint">No plano grátis do Gemini o Google pode usar o que você envia para melhorar os produtos dele, e pessoas podem ler. Por isso, sem esta marca, arquivo da Base DAMHA não vai para o Gemini. Claude e OpenAI pela chave de API não usam o conteúdo para treino.</small>
       </label>
 
       <label class="field">Versao / Modelo
@@ -208,6 +212,8 @@
 
       <fieldset class="field">
         <legend>Voz da assistente</legend>
+        <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="micAuto" style="width:auto;margin-top:3px" /> <span>Enviar sozinho quando eu parar de falar</span></label>
+        <small class="hint">O microfone usa o reconhecimento de voz do navegador: no Chrome e no Android o áudio passa pelos servidores do Google para virar texto.</small>
         <label>Voz
           <select id="voiceSel"></select>
         </label>
@@ -244,6 +250,22 @@
         <p id="admMsg" class="status"></p>
       </fieldset>
 
+      <fieldset class="field" id="privacidade">
+        <legend>Privacidade (LGPD)</legend>
+        <p class="muted" style="margin:0 0 6px">O que sai deste aparelho, para quem e por quê:</p>
+        <ul class="muted" style="margin:0 0 8px;padding-left:18px;line-height:1.45">
+          <li><b>Pergunta e conversa recente:</b> para o provedor de IA escolhido (Google, Anthropic ou OpenAI, fora do Brasil), só para gerar a resposta.</li>
+          <li><b>Arquivo da Base DAMHA:</b> só depois da sua confirmação, só na pergunta em que você confirmou e nunca para o Gemini grátis.</li>
+          <li><b>Login e arquivos do cofre:</b> Microsoft 365 da Damha Agro.</li>
+          <li><b>Microfone:</b> o reconhecimento de voz do navegador (Google, no Chrome e no Android).</li>
+          <li><b>Compartilhar:</b> vai só para o app que você escolher.</li>
+          <li><b>Bibliotecas do app:</b> baixadas de jsDelivr, unpkg e SheetJS, conferidas por integridade.</li>
+        </ul>
+        <p class="muted" style="margin:0 0 6px">Ficam só neste aparelho: a chave da API, as configurações e o login. Não há servidor próprio da Damha Agro no meio.</p>
+        <p class="muted" style="margin:0 0 10px">Para acesso, correção ou exclusão de dados pessoais, fale com o administrador do app, que encaminha ao encarregado de dados da Damha Agro.</p>
+        <button type="button" id="wipeAll" class="secondary">Sair e apagar os dados deste aparelho</button>
+      </fieldset>
+
       <!-- Config ADM (so para o administrador) -->
       <div id="admPanel" class="hidden">
         <fieldset class="field">
@@ -253,7 +275,6 @@
             <select id="egress">
               <option value="hibrido" selected>Hibrido com confirmacao (recomendado)</option>
               <option value="local">So leitura local (nada sai)</option>
-              <option value="aberto">Pode mandar (mais capaz)</option>
             </select>
           </label>
           <label>Azure Client ID
@@ -310,6 +331,6 @@
     </div>
   </div>
   <style>@keyframes omspin{to{transform:rotate(360deg)}}</style>
-  <script src="app.js?v=91"></script>
+  <script src="app.js?v=92"></script>
 </body>
 </html>

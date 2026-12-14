@@ -29,7 +29,7 @@ Pronto. O "vinculo" e este documento + o codigo versionado. Nao e preciso guarda
 
 App de celular (PWA — instala na tela inicial) que e **painel de controle + conversa por
 voz** com o **cerebro** (cofre Obsidian no M365) e com os **projetos/atas** (HTML no OneDrive).
-Roda **100% no aparelho do Daniel** — nao ha servidor nosso no meio.
+Roda **no aparelho**, sem servidor proprio no meio; a IA, o Microsoft 365 e o reconhecimento de voz sao servicos de terceiros (aviso de privacidade na Config, v1.88).
 
 - **Nome oficial:** "App Agente Damha Agro" (provisorios descartados: "Agente DAMHA", "Jarvis").
 - **Papel da IA:** parceira de debate e pensamento critico — NAO validadora (ver `/CLAUDE.md`).

@@ -1,5 +1,5 @@
 /* ===========================================================================
-   Agente DAMHA — PWA cliente (roda 100% no aparelho, sem servidor nosso)
+   Agente DAMHA — PWA cliente (roda no aparelho, sem servidor proprio; IA, M365 e voz sao servicos de terceiros)
    - Voz: Web Speech API (entrada) + SpeechSynthesis (saida)
    - Claude: chamada direta a api.anthropic.com (chave fica no localStorage)
    - Cofre: Microsoft Graph via MSAL (login M365 do proprio Daniel)
@@ -11,6 +11,8 @@ const DEFAULTS = {
   provider: "gemini",
   model: "gemini-2.5-flash",
   egress: "hibrido",
+  geminiPago: false, // so com plano pago o Gemini recebe arquivo da Base (o gratis pode usar o conteudo)
+  micAuto: true,     // envia sozinho quando a fala termina
   voiceName: "",   // "" = automatica (feminina pt-BR)
   pitch: 1.3,      // tom (0.5 grave .. 2 agudo/jovem)
   rate: 1.06,      // velocidade
@@ -20,7 +22,7 @@ const DEFAULTS = {
   driveId: "b!1kJQvOKGPUaoCtP7BwPBCspAmqVU5CBNqGAvu6RBywKZB41v4RwsSoZLFB47yXm4",
 };
 // Versao do app (mostrada no canto da abertura). Bumpar a cada release.
-const APP_VERSION = "1.87";
+const APP_VERSION = "1.88";
 // Pasta raiz do cofre (CLAUDE.md secao 3)
 const ROOT_FOLDER = "01KCR6ZALNPTVWS2LBS5HYFDHIWJ3QGS7E";
 // Mascote Maria Sarah (_ASSETS do cofre). Carregado em runtime pela conta M365 e cacheado.
@@ -158,6 +160,7 @@ function loadCfg() {
   try {
     const c = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("agenteDamhaCfg") || "{}") };
     if (/^gemini-1\.5/.test(c.model || "")) c.model = "gemini-2.0-flash"; // Gemini 1.5 foi descontinuado
+    if (c.egress === "aberto") c.egress = "hibrido"; // modo "Pode mandar" removido (LGPD): sempre confirma
     return c;
   } catch { return { ...DEFAULTS }; }
 }
@@ -166,7 +169,9 @@ function saveCfg() {
     apiKey: el("apiKey").value.trim(),
     provider: el("provider").value,
     model: el("model").value.trim(),
-    egress: el("egress").value,
+    egress: el("egress").value === "aberto" ? "hibrido" : el("egress").value,
+    geminiPago: el("geminiPago").checked,
+    micAuto: el("micAuto").checked,
     voiceName: el("voiceSel").value,
     pitch: parseFloat(el("voicePitch").value) || 1.3,
     rate: parseFloat(el("voiceRate").value) || 1.06,
@@ -239,7 +244,7 @@ async function testKey() {
   try {
     if (prov === "gemini") {
       if (!/^AIza/.test(key)) out.textContent = "Aviso: chave do Gemini normalmente comeca com \"AIza\". Testando assim mesmo...";
-      const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?key=" + encodeURIComponent(key));
+      const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models", { headers: { "x-goog-api-key": key } });
       const text = await res.text();
       if (!res.ok) { out.textContent = "Chave Gemini REPROVADA: " + apiError("Gemini", res.status, text); return; }
       const data = JSON.parse(text);
@@ -283,6 +288,8 @@ function hydrateCfgForm() {
   el("provider").value = cfg.provider || "gemini";
   populateModels(cfg.provider || "gemini", cfg.model);
   el("egress").value = cfg.egress;
+  el("geminiPago").checked = !!cfg.geminiPago;
+  el("micAuto").checked = cfg.micAuto !== false;
   populateVoices();
   el("voiceSel").value = cfg.voiceName || "";
   el("voicePitch").value = cfg.pitch;
@@ -703,7 +710,7 @@ async function geminiOnce(sys, userMsg, web) {
   const alt = chosen === "gemini-2.5-flash" ? "gemini-2.0-flash-lite" : "gemini-2.5-flash";
   const body = { contents: [{ role: "user", parts: [{ text: userMsg }] }], systemInstruction: { parts: [{ text: sys }] }, generationConfig: { maxOutputTokens: 2048 } };
   if (web) body.tools = [{ google_search: {} }]; else body.generationConfig.responseMimeType = "application/json";
-  const run = async (model) => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": cfg.apiKey }, body: JSON.stringify(body) });
+  const run = async (model) => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": cfg.apiKey }, body: JSON.stringify(body) });
   let res = await run(chosen);
   if (res.status === 429) res = await run(alt);
   if (!res.ok) throw new Error(apiError("Gemini", res.status, await res.text()));
@@ -756,7 +763,11 @@ function identText() {
   const d = new Date().toLocaleDateString("pt-BR");
   return `Responsavel: Daniel Alves Feitoza Junior · Area: Financeiro-Holding/Family Office · Status: Revisado · Classificacao: Uso Interno e Confidencial · Versao: ${APP_VERSION} · Data de Emissao: ${d}`;
 }
-function waSend(text) { window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank"); }
+function waSend(text) {
+  // LGPD: o compartilhar nativo entrega so ao app escolhido; o wa.me leva o texto na URL e fica so como ultimo recurso.
+  if (navigator.share) { navigator.share({ text }).catch(() => {}); return; }
+  window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank");
+}
 async function shareSmart(title, text) {
   if (navigator.share) { try { await navigator.share({ title, text }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
   waSend(text); // fallback: WhatsApp direto
@@ -807,12 +818,14 @@ function relShare() { if (relIsEmpty()) { el("repStatus").textContent = "Gere um
 function relPdf() { if (relIsEmpty()) { el("repStatus").textContent = "Gere um relatorio primeiro."; return; } openPrint(REL.titulo || "Relatorio DAMHA", relPrintHTML()); }
 // ---- Copiloto (conversa) ----
 function chatHasContent() { return history.some((m) => m.role === "assistant"); }
+// Exportar leva so a pergunta e a resposta: o bloco do arquivo da Base DAMHA nunca sai na exportacao.
+const semContexto = (s) => String(s).replace(/^Contexto \(Base DAMHA[\s\S]*\n---\nPergunta: /, "");
 function chatToText() {
-  const lines = history.filter((m) => m.role !== "system").map((m) => (m.role === "user" ? "Voce: " : "Maria Sarah: ") + String(m.content).replace(/```[\s\S]*?```/g, "[grafico]").trim());
+  const lines = history.filter((m) => m.role !== "system").map((m) => (m.role === "user" ? "Voce: " : "Maria Sarah: ") + semContexto(m.content).replace(/```[\s\S]*?```/g, "[grafico]").trim());
   return ("*Conversa — CoPilot DAMHA*\n\n" + lines.join("\n\n") + "\n\n— " + identText()).trim();
 }
 function chatPrintHTML() {
-  return `<h1>Conversa — CoPilot DAMHA</h1>` + history.filter((m) => m.role !== "system").map((m) => `<div class="bubble ${m.role === "user" ? "user" : "bot"}">${escapeHtml(String(m.content).replace(/```[\s\S]*?```/g, "[grafico]")).replace(/\n/g, "<br>")}</div>`).join("");
+  return `<h1>Conversa — CoPilot DAMHA</h1>` + history.filter((m) => m.role !== "system").map((m) => `<div class="bubble ${m.role === "user" ? "user" : "bot"}">${escapeHtml(semContexto(m.content).replace(/```[\s\S]*?```/g, "[grafico]")).replace(/\n/g, "<br>")}</div>`).join("");
 }
 function chatWhats() { if (!chatHasContent()) { setStatus("Converse antes de compartilhar."); return; } waSend(chatToText()); }
 function chatShare() { if (!chatHasContent()) { setStatus("Converse antes de compartilhar."); return; } shareSmart("Conversa CoPilot DAMHA", chatToText()); }
@@ -825,8 +838,7 @@ function pickCtxNote() {
   let ctxNote = pendingNoteContext;
   if (!ctxNote && (togState("togCerebro") || togState("togContexto")) && lastOpenedNote) {
     if (cfg.egress === "local") ctxNote = null;
-    else if (cfg.egress === "hibrido") { if (confirm(`Anexar "${lastOpenedNote.title}" (Base DAMHA, Uso Interno) a esta pergunta?`)) ctxNote = lastOpenedNote; }
-    else ctxNote = lastOpenedNote;
+    else if (confirm(`Anexar "${lastOpenedNote.title}" (Base DAMHA, Uso Interno) a esta pergunta?\n\nO conteudo vai para ${provNome()}, so nesta pergunta.`)) ctxNote = lastOpenedNote;
   }
   return ctxNote;
 }
@@ -845,7 +857,7 @@ async function sendMessage() {
     userContent = `Contexto (Base DAMHA "${ctxNote.title}"):\n\n${ctxNote.body}\n\n---\nPergunta: ${text}`;
     pendingNoteContext = null;
   }
-  history.push({ role: "user", content: userContent });
+  const userIdx = history.push({ role: "user", content: userContent }) - 1;
 
   // Sistema dinamico conforme as chavinhas.
   let sys = SYSTEM_PROMPT;
@@ -874,6 +886,8 @@ async function sendMessage() {
     addMsg(e.message || ("Falha: " + e), "err");
     setStatus("");
   }
+  // LGPD: o arquivo da Base vai so nesta pergunta; nos turnos seguintes o historico leva so o texto perguntado.
+  if (ctxNote && history[userIdx]) history[userIdx].content = text;
 }
 // Gemini em streaming (texto aparece aos poucos). Retorna {ok, text} ou {ok:false}.
 async function streamGemini(sys, web, onText) {
@@ -882,7 +896,7 @@ async function streamGemini(sys, web, onText) {
     const contents = recentHistory().map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
     const body = { contents, systemInstruction: { parts: [{ text: sys }] }, generationConfig: { maxOutputTokens: 2048 } };
     if (web) body.tools = [{ google_search: {} }];
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(cfg.apiKey)}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
     const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": cfg.apiKey }, body: JSON.stringify(body) });
     if (!res.ok || !res.body) return { ok: false, status: res.status };
     const reader = res.body.getReader(); const dec = new TextDecoder();
@@ -964,7 +978,7 @@ async function callGemini(sys = SYSTEM_PROMPT, web = false) {
   const body = { contents, systemInstruction: { parts: [{ text: sys }] }, generationConfig: { maxOutputTokens: 2048 } };
   if (web) body.tools = [{ google_search: {} }];
   async function tryModel(model) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     const opts = () => ({ method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": cfg.apiKey }, body: JSON.stringify(body) });
     let res = await fetch(url, opts());
     if (!res.ok && (res.status === 400 || res.status === 403) && body.tools) { delete body.tools; res = await fetch(url, opts()); }
@@ -1082,13 +1096,17 @@ function initSpeech() {
   recog.onend = () => {
     recording = false; el("micBtn").classList.remove("rec");
     // Maos-livres: terminou de falar -> envia sozinho (a resposta sai em voz se marcado).
-    if (el("input").value.trim()) sendMessage();
+    if (cfg.micAuto !== false && el("input").value.trim()) sendMessage();
   };
   recog.onerror = () => { recording = false; el("micBtn").classList.remove("rec"); };
 }
 function toggleMic() {
   if (!recog) return;
   if (recording) { recog.stop(); return; }
+  if (!localStorage.getItem("micAviso_v1")) {
+    if (!confirm("O microfone usa o reconhecimento de voz do navegador: o seu audio passa pelos servidores do Google para virar texto. Continuar?")) return;
+    localStorage.setItem("micAviso_v1", "1");
+  }
   recording = true; el("micBtn").classList.add("rec"); el("input").value = "";
   try { recog.start(); } catch { recording = false; el("micBtn").classList.remove("rec"); }
 }
@@ -1300,15 +1318,25 @@ async function cofreAutoSearch(qText) {
     return body ? { title: top.name, body: String(body).slice(0, 14000) } : null;
   } catch (e) { return null; }
 }
+// LGPD: arquivo da Base so vai para provedor que nao usa o conteudo para treino (Gemini so no plano pago).
+function provNome() { return { gemini: "Google (Gemini)", claude: "Anthropic (Claude)", openai: "OpenAI" }[cfg.provider || "gemini"] || "o provedor de IA"; }
+function baseLiberada() { return (cfg.provider || "gemini") !== "gemini" || !!cfg.geminiPago; }
 // Contexto da Base DAMHA: arquivo aberto manualmente OU busca autonoma no cofre (respeita egress).
 async function getBaseContext(qText) {
+  if (!baseLiberada()) {
+    if (pendingNoteContext || (togState("togCerebro") && window._cofreToken && cfg.egress !== "local") || (togState("togContexto") && lastOpenedNote)) {
+      setStatus("Arquivo da Base nao enviado: no Gemini gratis o Google pode usar o conteudo. Marque o plano pago em Config ou use Claude/OpenAI.");
+    }
+    pendingNoteContext = null;
+    return null;
+  }
   const manual = pickCtxNote();
   if (manual) return manual;
   if (!togState("togCerebro") || !window._cofreToken || cfg.egress === "local") return null;
   let found = null;
   try { found = await cofreAutoSearch(qText); } catch (e) { found = null; }
   if (!found) return null;
-  if (cfg.egress === "hibrido" && !confirm(`Achei "${found.title}" na Base DAMHA. Anexar a esta pergunta?`)) return null;
+  if (!confirm(`Achei "${found.title}" na Base DAMHA (Uso Interno). Anexar a esta pergunta?\n\nO conteudo (ate 14 mil caracteres) vai para ${provNome()}, so nesta pergunta.`)) return null;
   return found;
 }
 async function cofreLogin() {
@@ -1718,6 +1746,7 @@ window.addEventListener("DOMContentLoaded", () => {
   el("openSoundChk").checked = localStorage.getItem("openSound") !== "0";
   el("openSoundChk").onchange = () => localStorage.setItem("openSound", el("openSoundChk").checked ? "1" : "0");
   el("clearChat").onclick = clearChat;
+  if (el("wipeAll")) el("wipeAll").onclick = wipeAll;
   el("relWa").onclick = relWhats; el("relShare").onclick = relShare; el("relPdf").onclick = relPdf;
   el("chatWa").onclick = chatWhats; el("chatShare").onclick = chatShare; el("chatPdf").onclick = chatPdf;
   el("cmClose").onclick = closeChartModal;
@@ -1794,6 +1823,18 @@ function greetText() {
 }
 function updateGreeting() { if (greetMsg) greetMsg.textContent = greetText(); }
 function welcome() { greetMsg = addMsg(greetText(), "bot"); }
+// LGPD (art. 18): sair do M365 e apagar deste aparelho chave, configuracoes, conversa e cache.
+async function wipeAll() {
+  if (!confirm("Sair do Microsoft 365 e apagar deste aparelho a chave da API, as configuracoes, a conversa e o cache do app?")) return;
+  try { stopSpeak(); } catch (e) {}
+  let acc = null, app = null;
+  try { app = buildMsal(); if (app) { await app.initialize(); acc = app.getAllAccounts()[0] || null; } } catch (e) { app = null; }
+  try { if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); } } catch (e) {}
+  try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}
+  window._cofreToken = null;
+  if (app && acc) { try { await app.logoutRedirect({ account: acc, postLogoutRedirectUri: location.href.split("#")[0].split("?")[0] }); return; } catch (e) {} }
+  location.reload();
+}
 function clearChat() {
   stopSpeak();
   history = []; pendingNoteContext = null;

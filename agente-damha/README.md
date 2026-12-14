@@ -1,7 +1,7 @@
 # App Agente Damha Agro — app de celular
 
 Painel de controle + conversa por voz com o **cerebro** (cofre Obsidian) e os **projetos**.
-Roda como **PWA** (instala na tela inicial), **100% no seu aparelho** — nao ha servidor nosso no meio.
+Roda como **PWA** (instala na tela inicial), no seu aparelho, sem servidor proprio no meio; a IA (Google, Anthropic ou OpenAI), o Microsoft 365 e o reconhecimento de voz sao servicos de terceiros (veja o aviso de privacidade em Config).
 
 > **Nome oficial: "App Agente Damha Agro".** (Provisorios descartados: "Agente DAMHA", "Jarvis".)
 
