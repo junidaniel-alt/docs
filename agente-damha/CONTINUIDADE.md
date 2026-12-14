@@ -98,7 +98,7 @@ PWA estatica, sem build, sem framework — HTML + CSS + JS puro.
 - **Exportar/Compartilhar** (WhatsApp / Share nativo / PDF) no Copiloto E no STUDIO; PDF com marca §A9.
 - **Tela cheia** em Projetos/Atas, Base DAMHA (notas/planilhas) e STUDIO.
 - **Pre-abertura de luxo** animada + **som futurista/agro** (brisa + sweep + arpejo pentatonico).
-- **Botao CEREBRO OMEGA** (home + nav): abre em nova aba `http://100.76.183.90:8777/?k=4002`
+- **Botao CEREBRO OMEGA** (home + nav): abre em nova aba `endereço do OMEGA (fica fora deste repositório público)`
   (painel Maria Sarah, via Tailscale). Constante `OMEGA_URL` em app.js — trocar pelo
   `https://remoto.damhaagronegocios.com.br` quando o Cloudflare ficar pronto.
 - Voz: lista limpa (dedupe + marca ♀/♂) + aviso de quantas vozes pt o aparelho tem; presets
@@ -139,7 +139,7 @@ PWA estatica, sem build, sem framework — HTML + CSS + JS puro.
 - **v1.13** — Config separado em Geral (so chave de API, com botao mostrar) e **ADM** (cofre)
   atras de **PIN**; aba Cerebro escondida quando trancado.
 - **v1.14** — ADM amarrado a **identidade Microsoft**: so abre para `daniel.feitoza@damhaagro.com.br`
-  (lista `ADMIN_EMAILS` em app.js); PIN `252553` (hash em `ADM_PIN_SHA`) como atalho secundario.
+  (lista `ADMIN_EMAILS` em app.js); PIN (o número não fica escrito no repositório) (hash em `ADM_PIN_SHA`) como atalho secundario.
   Terceiro que loga com a propria conta ve so Conversa/Projetos e apenas as pastas do OneDrive
   liberadas para a conta dele. Corrigido o Client ID real (`68d78834-...`).
 - **v1.15** — ADM em 2 passos (conta Microsoft → PIN), **sempre trancado ao abrir** (destrava so
