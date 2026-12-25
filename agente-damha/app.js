@@ -11,7 +11,8 @@ const DEFAULTS = {
   provider: "gemini",
   model: "gemini-2.5-flash",
   egress: "hibrido",
-  geminiPago: false, // so com plano pago o Gemini recebe arquivo da Base (o gratis pode usar o conteudo)
+  geminiPagoEm: 0,      // quando o plano pago do Gemini foi CONFERIDO no Google (sem isso, arquivo da Base nao vai para ele)
+  geminiPagoChave: "",  // marca da chave conferida: trocou a chave, confere de novo
   micAuto: true,     // envia sozinho quando a fala termina
   voiceName: "",   // "" = automatica (feminina pt-BR)
   pitch: 1.3,      // tom (0.5 grave .. 2 agudo/jovem)
@@ -22,7 +23,7 @@ const DEFAULTS = {
   driveId: "b!1kJQvOKGPUaoCtP7BwPBCspAmqVU5CBNqGAvu6RBywKZB41v4RwsSoZLFB47yXm4",
 };
 // Versao do app (mostrada no canto da abertura). Bumpar a cada release.
-const APP_VERSION = "1.88";
+const APP_VERSION = "1.89";
 // Pasta raiz do cofre (CLAUDE.md secao 3)
 const ROOT_FOLDER = "01KCR6ZALNPTVWS2LBS5HYFDHIWJ3QGS7E";
 // Mascote Maria Sarah (_ASSETS do cofre). Carregado em runtime pela conta M365 e cacheado.
@@ -170,7 +171,8 @@ function saveCfg() {
     provider: el("provider").value,
     model: el("model").value.trim(),
     egress: el("egress").value === "aberto" ? "hibrido" : el("egress").value,
-    geminiPago: el("geminiPago").checked,
+    geminiPagoEm: cfg.geminiPagoEm || 0,
+    geminiPagoChave: cfg.geminiPagoChave || "",
     micAuto: el("micAuto").checked,
     voiceName: el("voiceSel").value,
     pitch: parseFloat(el("voicePitch").value) || 1.3,
@@ -180,6 +182,7 @@ function saveCfg() {
   };
   localStorage.setItem("agenteDamhaCfg", JSON.stringify(cfg));
   el("cfgStatus").textContent = "Salvo neste aparelho. " + new Date().toLocaleTimeString("pt-BR");
+  mostraPlano();
 }
 // Versoes selecionaveis por provedor (id = nome real da API; label = texto claro)
 const MODELS = {
@@ -288,7 +291,7 @@ function hydrateCfgForm() {
   el("provider").value = cfg.provider || "gemini";
   populateModels(cfg.provider || "gemini", cfg.model);
   el("egress").value = cfg.egress;
-  el("geminiPago").checked = !!cfg.geminiPago;
+  mostraPlano();
   el("micAuto").checked = cfg.micAuto !== false;
   populateVoices();
   el("voiceSel").value = cfg.voiceName || "";
@@ -1302,13 +1305,17 @@ async function cofreAutoSearch(qText) {
     try { const d = await graph(`${base}/search(q='${q}')?${sel}`, window._cofreToken); (d.value || []).forEach((it) => items.push(it)); } catch (e) { /* drive indisponivel: ignora */ }
   }
   const ok = (n) => /\.(md|txt|csv|json)$/i.test(n) || SHEET_RE.test(n);
-  const files = items.filter((it) => it.file && ok(it.name));
+  const files = items.filter((it) => it.file && ok(it.name) && !sensivel(it.name));
   if (!files.length) return null;
   const terms = term.split(" ").filter(Boolean);
   const score = (n) => { n = (n || "").toLowerCase(); let s = 0; terms.forEach((t) => { if (n.includes(t)) s += 3; }); return s; };
   files.sort((a, b) => score(b.name) - score(a.name) || (new Date(b.lastModifiedDateTime) - new Date(a.lastModifiedDateTime)));
-  const top = files[0];
-  const drv = (top.parentReference && top.parentReference.driveId) || cfg.driveId;
+  let top = null, drv = "";
+  for (const it of files.slice(0, 6)) { // a busca pode vir sem a pasta: pergunta o caminho de cada um antes de baixar
+    drv = (it.parentReference && it.parentReference.driveId) || cfg.driveId;
+    if (!(await itemSensivel(drv, it.id))) { top = it; break; }
+  }
+  if (!top) return null;
   try {
     if (SHEET_RE.test(top.name) && !/\.csv$/i.test(top.name)) {
       const t = await sheetItemToText(drv, top.id, top.name, qText);
@@ -1320,12 +1327,60 @@ async function cofreAutoSearch(qText) {
 }
 // LGPD: arquivo da Base so vai para provedor que nao usa o conteudo para treino (Gemini so no plano pago).
 function provNome() { return { gemini: "Google (Gemini)", claude: "Anthropic (Claude)", openai: "OpenAI" }[cfg.provider || "gemini"] || "o provedor de IA"; }
-function baseLiberada() { return (cfg.provider || "gemini") !== "gemini" || !!cfg.geminiPago; }
+// O Google nao informa o plano da chave. A prova e pedir uma resposta minima a um modelo que so existe no plano pago:
+// respondeu, a chave e paga. Qualquer outra resposta (gratis, sem saldo, modelo aposentado, sem rede) NAO libera.
+const MODELOS_SO_PAGOS = ["gemini-3.1-pro-preview", "gemini-4-neon"];
+const PLANO_VALE_MS = 30 * 864e5;
+function marcaChave(k) { let h = 2166136261; for (const c of String(k || "")) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + "-" + String(k || "").length; }
+function planoConferido() {
+  const idade = Date.now() - (Number(cfg.geminiPagoEm) || 0);
+  return !!cfg.apiKey && !!cfg.geminiPagoEm && idade >= 0 && idade < PLANO_VALE_MS && cfg.geminiPagoChave === marcaChave(cfg.apiKey);
+}
+function mostraPlano() {
+  const m = el("planoMsg"); if (!m) return;
+  m.textContent = planoConferido() ? "Plano pago conferido em " + new Date(cfg.geminiPagoEm).toLocaleDateString("pt-BR") + ". Vale 30 dias." : "Plano pago nao conferido: arquivo da Base nao vai para o Gemini.";
+}
+async function conferePlano() {
+  const m = el("planoMsg"), key = el("apiKey").value.trim();
+  if (el("provider").value !== "gemini") { m.textContent = "So o Gemini precisa desta conferencia."; return; }
+  if (!key) { m.textContent = "Cole a chave primeiro."; return; }
+  m.textContent = "Conferindo no Google...";
+  let pago = false, motivo = "";
+  for (const mod of MODELOS_SO_PAGOS) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${mod}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "ok" }] }], generationConfig: { maxOutputTokens: 16 } }) });
+      if (r.ok) { pago = true; break; }
+      motivo = r.status === 429 ? "a chave nao tem cota nos modelos pagos (plano gratis)" : r.status === 402 ? "sem saldo no plano pre-pago" : "o Google respondeu " + r.status;
+    } catch (e) { motivo = "sem conexao com o Google"; }
+  }
+  cfg.geminiPagoEm = pago ? Date.now() : 0; cfg.geminiPagoChave = pago ? marcaChave(key) : "";
+  saveCfg();
+  if (!pago) m.textContent = "Nao confirmado: " + motivo + ". Arquivo da Base segue sem ir para o Gemini.";
+}
+function baseLiberada() { return (cfg.provider || "gemini") !== "gemini" || planoConferido(); }
+// LGPD: pasta ou arquivo de pessoas (RH, saude, folha, documento pessoal) nunca vai para a IA, em nenhum provedor.
+const SENSIVEL_RE = /\b(rh|recursos humanos|departamento pessoal|pessoal|pessoais|reservado|trabalhistas?|funcionarios?|colaboradores|curriculos?|holerites?|contracheques?|folha (de )?(pag\w*|pgto|ponto)|(espelho|cartao)( de)? ponto|ponto eletronico|salarios?|salarial|ferias|admissao|admissoes|demissao|demissoes|atestados?|aso|exames?|saude|medicos?|prontuarios?|biometria|biometricos?)\b/;
+function sensivel(t) {
+  let s = String(t || ""); try { s = decodeURIComponent(s); } catch (e) { /* nome com % solto: usa como veio */ }
+  return SENSIVEL_RE.test(s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\b\d+\b/g, " ").replace(/\s+/g, " "));
+}
+// Sem conseguir ler a pasta do arquivo, trata como sensivel (na duvida, nao envia).
+async function itemSensivel(drv, id) {
+  try {
+    const it = await graph(`/drives/${drv}/items/${id}?$select=name,parentReference`, window._cofreToken);
+    const p = it && it.parentReference && it.parentReference.path;
+    return !p || sensivel(p.split("root:").pop()) || sensivel(it.name);
+  } catch (e) { return true; }
+}
+// Na tela o arquivo abre normal; o que some e o botao da IA e o anexo automatico.
+function abertoSensivel(name) { return sensivel(name) || folderStack.some((f) => sensivel(f.name)); }
+function soLeitura() { lastOpenedNote = null; const b = el("noteAnalyze"); b.classList.add("hidden"); b.onclick = null; el("cofreStatus").textContent = ("Arquivo de pessoas (RH, saude ou pessoal): abre na tela, mas nao vai para a IA."); }
 // Contexto da Base DAMHA: arquivo aberto manualmente OU busca autonoma no cofre (respeita egress).
 async function getBaseContext(qText) {
   if (!baseLiberada()) {
     if (pendingNoteContext || (togState("togCerebro") && window._cofreToken && cfg.egress !== "local") || (togState("togContexto") && lastOpenedNote)) {
-      setStatus("Arquivo da Base nao enviado: no Gemini gratis o Google pode usar o conteudo. Marque o plano pago em Config ou use Claude/OpenAI.");
+      setStatus("Arquivo da Base nao enviado: no Gemini gratis o Google pode usar o conteudo. Confira o plano pago em Config ou use Claude/OpenAI.");
     }
     pendingNoteContext = null;
     return null;
@@ -1413,6 +1468,7 @@ async function openNote(id, name) {
   try {
     const txt = await graph(`/drives/${cfg.driveId}/items/${id}/content`, window._cofreToken, true);
     el("noteBody").textContent = txt;
+    if (abertoSensivel(name)) return soLeitura();
     lastOpenedNote = { title: name, body: txt };
     const btn = el("noteAnalyze");
     btn.classList.toggle("hidden", cfg.egress === "local");
@@ -1462,6 +1518,7 @@ function showInventory() {
   }).join("\n\n");
   const txt = `Levantamento da planilha "${_wbName}" — ${(_wb.SheetNames || []).length} abas:\n\n${lines}`;
   el("noteBody").textContent = txt;
+  if (abertoSensivel(_wbName)) return soLeitura();
   lastOpenedNote = { title: `${_wbName} — levantamento`, body: txt };
   const btn = el("noteAnalyze");
   btn.textContent = "Analisar com IA";
@@ -1474,6 +1531,7 @@ function showSheet(sn) {
   const compact = rows.slice(0, 40).map((r) => r.slice(0, 12).map((c) => String(c)).join(" | ")).join("\n");
   const txt = `Planilha: ${_wbName}\nAba: ${sn}\n\n${compact}` + (rows.length > 40 ? `\n... (+${rows.length - 40} linhas)` : "");
   el("noteBody").textContent = txt;
+  if (abertoSensivel(_wbName) || sensivel(sn)) return soLeitura();
   lastOpenedNote = { title: `${_wbName} — ${sn}`, body: txt };
   const btn = el("noteAnalyze");
   btn.textContent = "Plotar/analisar com IA";
@@ -1775,6 +1833,7 @@ window.addEventListener("DOMContentLoaded", () => {
   armOpenSound();
   el("saveCfg").onclick = saveCfg;
   el("keyTest").onclick = testKey;
+  el("planoTest").onclick = conferePlano;
   // Trocar de provedor/modelo SALVA na hora (antes so valia apos "Salvar" -> chat usava o provedor errado).
   el("provider").onchange = () => { populateModels(el("provider").value); saveCfg(); };
   el("model").onchange = saveCfg;

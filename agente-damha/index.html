@@ -202,8 +202,8 @@
           <option value="claude">Claude (Anthropic)</option>
           <option value="openai">OpenAI (ChatGPT)</option>
         </select>
-        <label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px"><input type="checkbox" id="geminiPago" style="width:auto;margin-top:3px" /> <span>Minha chave do Gemini é do plano <b>pago</b> (faturamento ativo no Google)</span></label>
-        <small class="hint">No plano grátis do Gemini o Google pode usar o que você envia para melhorar os produtos dele, e pessoas podem ler. Por isso, sem esta marca, arquivo da Base DAMHA não vai para o Gemini. Claude e OpenAI pela chave de API não usam o conteúdo para treino.</small>
+        <button type="button" id="planoTest" class="secondary" style="margin-top:8px">Conferir plano pago do Gemini</button> <small class="hint" id="planoMsg" aria-live="polite"></small>
+        <small class="hint">No plano grátis do Gemini o Google pode usar o que você envia para melhorar os produtos dele, e pessoas podem ler. Por isso, sem essa conferência, arquivo da Base DAMHA não vai para o Gemini. A conferência pede uma resposta mínima a um modelo que só existe no plano pago (custa uma fração de centavo) e vale 30 dias. Claude e OpenAI pela chave de API não usam o conteúdo para treino.</small>
       </label>
 
       <label class="field">Versao / Modelo
@@ -331,6 +331,6 @@
     </div>
   </div>
   <style>@keyframes omspin{to{transform:rotate(360deg)}}</style>
-  <script src="app.js?v=92"></script>
+  <script src="app.js?v=93"></script>
 </body>
 </html>
